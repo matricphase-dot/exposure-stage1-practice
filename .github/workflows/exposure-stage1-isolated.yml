@@ -1,0 +1,66 @@
+name: Exposure Stage 1 isolated check
+
+"on":
+  workflow_dispatch:
+    inputs:
+      run_preflight:
+        description: "Run submission preflight too (for a complete submission repo)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage1:
+    name: Stage 1 clean-container harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out this result repository
+        uses: actions/checkout@v7
+        with:
+          path: result
+          persist-credentials: false
+
+      - name: Check out the official kickoff repository
+        run: git clone --depth 1 https://github.com/band-ai/starfield-buildathon-2026.git kickoff
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install harness requirements
+        working-directory: kickoff
+        run: python -m pip install -r harness/requirements.txt
+
+      - name: Verify the hosted runner's Docker daemon
+        run: docker info
+
+      - name: Run offline submission preflight
+        if: ${{ inputs.run_preflight }}
+        working-directory: kickoff
+        run: python -m harness check "${GITHUB_WORKSPACE}/result" --track exposure
+
+      - name: Run Stage 1 in isolated mode
+        working-directory: kickoff
+        run: |
+          out="${RUNNER_TEMP}/exposure-stage1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          python -m harness run \
+            --track exposure \
+            --repo "${GITHUB_WORKSPACE}/result" \
+            --stage 1 \
+            --mode isolated \
+            --out "$out"
+
+      - name: Save harness logs and reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: exposure-stage1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exposure-stage1-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
